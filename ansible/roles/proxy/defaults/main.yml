@@ -56,6 +56,8 @@ proxy_sites:
 proxy_metrics_port: 9180
 proxy_metrics_sources:
   - "{{ monitoring_subnet }}"
+  # Сам контейнер: по этому адресу его проверяет healthcheck (compose.yaml)
+  - 127.0.0.1/32
 
 proxy_memory_limit: 128m
 proxy_cpus: "0.50"
