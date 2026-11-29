@@ -30,6 +30,11 @@ monitoring_grafana_uid: "472"
 monitoring_grafana_memory_limit: 512m
 monitoring_grafana_pids_limit: 256
 
+# Уровень журнала для отдельных частей Grafana ([log] filters). Без этого Grafana 13 пишет около
+# 3500 предупреждений в сутки «manifest watcher: zero manifests» (приложений с манифестами здесь нет)
+# и по 5 строк info каждые 5 минут о перестройке индекса поиска — 70 % всего её журнала.
+monitoring_grafana_log_filters: "search-manifest-watcher:error bleve-backend:warn resource-search:warn"
+
 # Как часто собирать метрики. 30 с вместо привычных 15: вдвое меньше записи на диск,
 # а для домашнего сервера такой точности достаточно.
 monitoring_scrape_interval: 30s
