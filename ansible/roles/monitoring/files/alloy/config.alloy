@@ -1,0 +1,89 @@
+// Агент логов: логи всех контейнеров Docker и журнал systemd → Loki.
+// Файл копирует Ansible (роль monitoring); перед заменой его проверяет `alloy validate` из того же образа.
+// Метки — только с малым числом значений: каждая их комбинация — отдельный поток в Loki.
+// Уровень, путь запроса, адрес клиента — не метки: их разбирают в запросе (| json, | logfmt).
+
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// Контейнеры — через API Docker, а не из файлов: драйвер журналов local хранит их в сжатом
+// двоичном формате. Позиции в журналах — на томе (--storage.path): после перезапуска агент
+// продолжает с того же места и ничего не отправляет повторно.
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "30s"
+}
+
+discovery.relabel "containers" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  labels        = {job = "docker"}
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  // Каждый вход по SSH — новый юнит session-N.scope; без склейки каждый вход создавал бы новый поток
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "session-[0-9]+\\.scope"
+    target_label  = "unit"
+    replacement   = "session.scope"
+  }
+  // У сообщений ядра юнита нет
+  rule {
+    source_labels = ["__journal__transport"]
+    regex         = "kernel"
+    target_label  = "unit"
+    replacement   = "kernel"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "priority"
+  }
+}
+
+// При первом запуске читаются последние 12 часов журнала, дальше — с сохранённой позиции
+loki.source.journal "host" {
+  path          = "/var/log/journal"
+  max_age       = "12h"
+  labels        = {job = "journal"}
+  relabel_rules = loki.relabel.journal.rules
+  forward_to    = [loki.write.local.receiver]
+}
