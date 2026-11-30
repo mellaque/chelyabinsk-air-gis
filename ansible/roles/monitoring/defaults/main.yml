@@ -8,6 +8,7 @@ monitoring_blackbox_image: prom/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307
 monitoring_cadvisor_image: ghcr.io/google/cadvisor:v0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
 monitoring_grafana_image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
 monitoring_alertmanager_image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+monitoring_loki_image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
 
 # Каталог с compose.yaml и конфигурацией на сервере
 monitoring_dir: /opt/monitoring
@@ -95,6 +96,21 @@ monitoring_prometheus_cpus: "1.00"
 monitoring_exporter_memory_limit: 64m
 monitoring_exporter_cpus: "0.25"
 monitoring_pids_limit: 128
+
+# Loki — хранилище логов. Логов около 3 МБ в сутки (замер 26.11.2026), поэтому срок хранения
+# выбран по пользе, а не по месту: дольше месяца логи домашнего сервера не нужны, а в них есть
+# адреса клиентов. Ограничения по размеру у Loki нет — только срок и лимиты приёма (loki.yaml.j2).
+monitoring_loki_retention: 720h
+# Строки старше этого Loki не принимает. При первом запуске агент читает всю историю логов Docker
+# (до 30 МБ на контейнер) — более старые строки отклоняются, это ожидаемо. Тот же лимит не даёт
+# отправить старые строки второй раз, если агент потеряет свои позиции.
+monitoring_loki_reject_old_samples_max_age: 168h
+# info у Loki — строка на каждый запрос и каждую таблицу индекса: больше, чем от всех остальных
+# контейнеров вместе (проба 26.11.2026)
+monitoring_loki_log_level: warn
+# Проба: около 120–135 МБ после загрузки истории
+monitoring_loki_memory_limit: 384m
+monitoring_loki_cpus: "0.50"
 
 # Сколько секунд ждать запуска контейнеров и первого опроса всех целей
 monitoring_wait_timeout: 120

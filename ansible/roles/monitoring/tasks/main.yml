@@ -62,6 +62,7 @@
     - alertmanager
     - blackbox
     - grafana
+    - loki
 
 - name: Каталог секретов
   ansible.builtin.file:
@@ -243,6 +244,21 @@
       {{ monitoring_prometheus_image }} check config /tmp/prometheus.yml
   notify: Перечитать конфигурацию Prometheus
 
+# Основной файл конфигурации Loki читает только при запуске — после изменения контейнер пересоздаётся.
+# В образе только сама программа (distroless) и он работает не от root — проверка с --user 0:0.
+- name: Конфигурация Loki
+  ansible.builtin.template:
+    src: loki.yaml.j2
+    dest: "{{ monitoring_dir }}/loki/loki.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: >-
+      docker run --rm --network none --user 0:0
+      --volume %s:/tmp/loki.yaml:ro
+      {{ monitoring_loki_image }} -config.file=/tmp/loki.yaml -verify-config
+  notify: Пересоздать Loki
+
 - name: Описание сервисов — compose.yaml
   ansible.builtin.template:
     src: compose.yaml.j2
@@ -322,9 +338,9 @@
   # При --check на чистом сервере контейнеров ещё нет
   when: not ansible_check_mode or (monitoring_running.stdout_lines | default([]) | length) == monitoring_services
   vars:
-    # Prometheus, Alertmanager, node_exporter, blackbox_exporter, cAdvisor, Caddy, Grafana
+    # Prometheus, Alertmanager, node_exporter, blackbox_exporter, cAdvisor, Caddy, Grafana, Loki
     # и по одной цели на каждую проверку
-    monitoring_targets_expected: "{{ 7 + (monitoring_probes_internal | length) + (monitoring_probes_public | length) }}"
+    monitoring_targets_expected: "{{ 8 + (monitoring_probes_internal | length) + (monitoring_probes_public | length) }}"
 
 # Вторая половина той же проверки: при ошибке в файле правил Prometheus после SIGHUP молча остаётся
 # на прежней конфигурации. Поэтому число загруженных правил сверяется с числом правил в файлах роли.

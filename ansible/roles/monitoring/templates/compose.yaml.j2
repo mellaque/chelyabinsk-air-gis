@@ -183,6 +183,39 @@ services:
     cpus: "{{ monitoring_prometheus_cpus }}"
     pids_limit: {{ monitoring_grafana_pids_limit }}
 
+  # Логи контейнеров и журнала systemd. Порт не публикуется и через обратный прокси не открывается:
+  # в Loki без мультиарендности нет авторизации, а через его API можно и записать логи, и нагрузить
+  # сервер тяжёлым запросом. Читает Loki только Grafana по сети monitoring.
+  loki:
+    image: {{ monitoring_loki_image }}
+    restart: unless-stopped
+    command:
+      - -config.file=/etc/loki/loki.yaml
+    volumes:
+      # Каталог, а не файл — по той же причине, что у Prometheus
+      - ./loki:/etc/loki:ro
+      - loki_data:/loki
+    networks:
+      - monitoring
+    healthcheck:
+      # В образе нет оболочки и wget (distroless): проверку делает сама программа — запрос к /ready
+      test: ["CMD", "/usr/bin/loki", "-health"]
+      interval: 30s
+      timeout: 6s
+      start_period: 120s
+      start_interval: 5s
+      retries: 3
+    read_only: true               # пишет только в том с данными и во временный каталог
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ monitoring_loki_memory_limit }}
+    cpus: "{{ monitoring_loki_cpus }}"
+    pids_limit: {{ monitoring_pids_limit }}
+
 secrets:
   grafana_admin_password:
     file: {{ monitoring_dir }}/secrets/grafana-admin-password
@@ -191,6 +224,7 @@ volumes:
   prometheus_data:
   alertmanager_data:
   grafana_data:
+  loki_data:
 
 networks:
   monitoring:

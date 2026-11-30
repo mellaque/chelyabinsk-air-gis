@@ -50,6 +50,11 @@ scrape_configs:
     static_configs:
       - targets: ["{{ monitoring_caddy_metrics_target }}"]
 
+  # Метрики Loki: сколько строк и байт принято, сколько потоков, ошибки записи
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+
   # Метрики самой Grafana; заодно цель показывает, что она запущена и отвечает
   - job_name: grafana
     static_configs:

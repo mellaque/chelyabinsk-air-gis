@@ -23,3 +23,24 @@
     argv: [docker, compose, -f, "{{ monitoring_dir }}/compose.yaml", exec, --no-TTY, alertmanager, kill, -HUP, "1"]
   changed_when: true
   when: "'alertmanager' in (monitoring_running.stdout_lines | default([]))"
+
+# Loki перечитывает по сигналу только второстепенные настройки, основной файл — лишь при запуске.
+# Контейнер пересоздаётся тем же `up`, что и при выкатке (данные и журнал записи — на томе).
+# Только если Loki работал до этого прогона: только что созданный уже прочитал свежий файл.
+- name: Пересоздать Loki
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitoring_dir }}/compose.yaml"
+      - up
+      - --detach
+      - --wait
+      - --wait-timeout
+      - "{{ monitoring_wait_timeout }}"
+      - --force-recreate
+      - --no-deps
+      - loki
+  changed_when: true
+  when: "'loki' in (monitoring_running.stdout_lines | default([]))"
