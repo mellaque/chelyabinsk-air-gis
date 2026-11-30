@@ -1,0 +1,64 @@
+# Конфигурация Loki. Файл создаёт Ansible (роль monitoring) — правки вручную будут перезаписаны.
+# Один процесс со всеми компонентами, хранилище — файлы на томе loki_data.
+auth_enabled: false               # один арендатор; доступ закрыт тем, что порт не публикуется
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: {{ monitoring_loki_log_level }}
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+# Схема хранения: индекс TSDB, схема v13 (на ней работают structured metadata и новые запросы).
+# Дату «from» не менять: при смене схемы добавляется новая запись с будущей датой.
+schema_config:
+  configs:
+    - from: "2026-11-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: {{ monitoring_loki_retention }}
+  reject_old_samples: true
+  reject_old_samples_max_age: {{ monitoring_loki_reject_old_samples_max_age }}
+  # Лимиты приёма — защита от аварии, а не от обычного роста: обычно логов около 3 МБ в сутки.
+  # Сервис, который в цикле пишет ошибку, упрётся в лимит, а не заполнит диск и память
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  per_stream_rate_limit: 1MB
+  per_stream_rate_limit_burst: 4MB
+  max_global_streams_per_user: 500
+  # Не добавлять свою метку service_name — метки задаёт агент (их немного, см. config.alloy)
+  discover_service_name: []
+
+# Сжатие блоков и удаление строк старше retention_period
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  delete_request_store: filesystem
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 50
+
+# Не отправлять статистику использования в Grafana Labs
+analytics:
+  reporting_enabled: false
