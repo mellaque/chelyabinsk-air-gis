@@ -63,6 +63,7 @@
     - blackbox
     - grafana
     - loki
+    - alloy
 
 - name: Каталог секретов
   ansible.builtin.file:
@@ -259,6 +260,31 @@
       {{ monitoring_loki_image }} -config.file=/tmp/loki.yaml -verify-config
   notify: Пересоздать Loki
 
+# Проверяет `alloy validate` из того же образа: синтаксис, имена компонентов и их аргументы
+- name: Конфигурация Alloy
+  ansible.builtin.copy:
+    src: alloy/config.alloy
+    dest: "{{ monitoring_dir }}/alloy/config.alloy"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: >-
+      docker run --rm --network none --user 0:0
+      --volume %s:/tmp/config.alloy:ro
+      {{ monitoring_alloy_image }} validate /tmp/config.alloy
+  notify: Пересоздать Alloy
+
+# Номера групп docker и systemd-journal для Alloy (compose.yaml, group_add)
+- name: Группы сервера
+  ansible.builtin.getent:
+    database: group
+
+- name: Группы для Alloy есть на сервере
+  ansible.builtin.assert:
+    that: monitoring_alloy_groups | difference(ansible_facts.getent_group.keys()) | length == 0
+    fail_msg: "На сервере нет групп: {{ monitoring_alloy_groups | difference(ansible_facts.getent_group.keys()) | join(', ') }}"
+    quiet: true
+
 - name: Описание сервисов — compose.yaml
   ansible.builtin.template:
     src: compose.yaml.j2
@@ -338,9 +364,9 @@
   # При --check на чистом сервере контейнеров ещё нет
   when: not ansible_check_mode or (monitoring_running.stdout_lines | default([]) | length) == monitoring_services
   vars:
-    # Prometheus, Alertmanager, node_exporter, blackbox_exporter, cAdvisor, Caddy, Grafana, Loki
-    # и по одной цели на каждую проверку
-    monitoring_targets_expected: "{{ 8 + (monitoring_probes_internal | length) + (monitoring_probes_public | length) }}"
+    # Prometheus, Alertmanager, node_exporter, blackbox_exporter, cAdvisor, Caddy, Grafana, Loki,
+    # Alloy и по одной цели на каждую проверку
+    monitoring_targets_expected: "{{ 9 + (monitoring_probes_internal | length) + (monitoring_probes_public | length) }}"
 
 # Вторая половина той же проверки: при ошибке в файле правил Prometheus после SIGHUP молча остаётся
 # на прежней конфигурации. Поэтому число загруженных правил сверяется с числом правил в файлах роли.
@@ -379,6 +405,37 @@
       {%- endfor -%}
       {%- endfor -%}
       {{ total.rules }}
+
+# Логи доходят до Loki: за последний час есть строки и от контейнеров, и из журнала systemd
+# (сам этот прогон Ansible пишет в журнал вход по SSH). Запрос идёт из контейнера Prometheus:
+# у Loki нет опубликованного порта, а в его образе нет wget.
+- name: Loki получает логи контейнеров и журнала systemd
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitoring_dir }}/compose.yaml"
+      - exec
+      - --no-TTY
+      - prometheus
+      - wget
+      - -q
+      - -O
+      - "-"
+      - "http://loki:3100/loki/api/v1/query?query={{ monitoring_logs_check_query | urlencode }}"
+  register: monitoring_logs_check
+  changed_when: false
+  check_mode: false
+  retries: "{{ (monitoring_wait_timeout | int / 5) | int }}"
+  delay: 5
+  until: >-
+    monitoring_logs_check.rc == 0 and
+    (monitoring_logs_check.stdout | from_json)['data']['result']
+    | map(attribute='metric') | map(attribute='job') | sort | list == ['docker', 'journal']
+  when: not ansible_check_mode
+  vars:
+    monitoring_logs_check_query: 'sum by (job) (count_over_time({job=~"docker|journal"}[1h]))'
 
 # Контейнер, которому сигнал послан через API Docker (`docker kill`, в том числе SIGHUP), помечается
 # как «остановленный вручную», и после перезагрузки сервера unless-stopped его не поднимает.

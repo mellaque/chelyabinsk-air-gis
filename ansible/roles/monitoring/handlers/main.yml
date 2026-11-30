@@ -44,3 +44,23 @@
       - loki
   changed_when: true
   when: "'loki' in (monitoring_running.stdout_lines | default([]))"
+
+# Alloy пересоздаётся так же, как Loki: несколько секунд без сбора, но строки не теряются —
+# позиции в журналах лежат на томе, после запуска агент дочитывает пропущенное.
+- name: Пересоздать Alloy
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitoring_dir }}/compose.yaml"
+      - up
+      - --detach
+      - --wait
+      - --wait-timeout
+      - "{{ monitoring_wait_timeout }}"
+      - --force-recreate
+      - --no-deps
+      - alloy
+  changed_when: true
+  when: "'alloy' in (monitoring_running.stdout_lines | default([]))"

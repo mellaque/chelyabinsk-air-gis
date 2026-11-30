@@ -9,6 +9,7 @@ monitoring_cadvisor_image: ghcr.io/google/cadvisor:v0.60.6@sha256:b8e7d1093144fd
 monitoring_grafana_image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
 monitoring_alertmanager_image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
 monitoring_loki_image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+monitoring_alloy_image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
 
 # Каталог с compose.yaml и конфигурацией на сервере
 monitoring_dir: /opt/monitoring
@@ -111,6 +112,18 @@ monitoring_loki_log_level: warn
 # Проба: около 120–135 МБ после загрузки истории
 monitoring_loki_memory_limit: 384m
 monitoring_loki_cpus: "0.50"
+
+# Alloy — агент, который собирает логи контейнеров и журнала systemd и отправляет их в Loki.
+# Работает от собственного пользователя образа (владельца /var/lib/alloy), не от root: журнал
+# читается через группу systemd-journal, сокет Docker — через группу docker. Номера групп берутся
+# с сервера (getent), а не задаются здесь. Честная оговорка: доступ к сокету Docker равен root.
+monitoring_alloy_uid: "473"
+monitoring_alloy_groups:
+  - docker
+  - systemd-journal
+# Проба: около 75 МБ после загрузки истории
+monitoring_alloy_memory_limit: 192m
+monitoring_alloy_cpus: "0.25"
 
 # Сколько секунд ждать запуска контейнеров и первого опроса всех целей
 monitoring_wait_timeout: 120

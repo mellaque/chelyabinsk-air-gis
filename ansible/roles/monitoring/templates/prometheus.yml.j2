@@ -55,6 +55,11 @@ scrape_configs:
     static_configs:
       - targets: ["loki:3100"]
 
+  # Метрики Alloy: сколько строк отправлено в Loki, сколько отброшено, состояние компонентов
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
+
   # Метрики самой Grafana; заодно цель показывает, что она запущена и отвечает
   - job_name: grafana
     static_configs:

@@ -216,6 +216,43 @@ services:
     cpus: "{{ monitoring_loki_cpus }}"
     pids_limit: {{ monitoring_pids_limit }}
 
+  # Агент логов: логи всех контейнеров (через API Docker) и журнал systemd → Loki.
+  # Порт 12345 (метрики и страница состояния) не публикуется — его опрашивает Prometheus.
+  # Healthcheck нет: как у экспортёров, его роль выполняет метрика up.
+  alloy:
+    image: {{ monitoring_alloy_image }}
+    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting         # не отправлять статистику использования в Grafana Labs
+      - /etc/alloy/config.alloy
+    user: "{{ monitoring_alloy_uid }}:{{ monitoring_alloy_uid }}"
+    group_add:
+{% for group in monitoring_alloy_groups %}
+      - "{{ ansible_facts.getent_group[group][1] }}"   # {{ group }}
+{% endfor %}
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      - alloy_data:/var/lib/alloy/data
+      # Как у cAdvisor: только чтение файла не ограничивает API — доступ к сокету равен root
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+    networks:
+      - monitoring
+    read_only: true               # пишет только в том с позициями и во временный каталог
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ monitoring_alloy_memory_limit }}
+    cpus: "{{ monitoring_alloy_cpus }}"
+    pids_limit: {{ monitoring_pids_limit }}
+
 secrets:
   grafana_admin_password:
     file: {{ monitoring_dir }}/secrets/grafana-admin-password
@@ -225,6 +262,7 @@ volumes:
   alertmanager_data:
   grafana_data:
   loki_data:
+  alloy_data:
 
 networks:
   monitoring:
